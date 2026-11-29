@@ -6,7 +6,7 @@
 
 Entry for the make.fun bounty "Sum up 29 November's world news in one image" ($100, ends 1 December 2026).
 
-The program copies the front-page image `entry.png` to the output directory as `entry.png`. The image is a newspaper front page for Sunday 29 November 2026: Spain votes in a snap election for 350 seats, Taiwan's KMT sweeps the local polls and the nuclear referendum passes with 62% yes, a school blast in Kunar kills 10 and wounds 110, and two more tankers are hit by mines off Oman — with the Los Angeles quake, the Myanmar strikes and the Cloud One breach in the footnotes.
+The program copies the front-page image `entry.png` to the output directory as `entry.png`. The image is a dense newspaper front page for Sunday 29 November 2026 with 44 dated stories across 9 regions: Spain votes in a snap election for 350 seats, Taiwan's final count keeps Taipei blue and the nuclear referendum passes with 62% yes, Iran says two more tankers were struck by mines off Hormuz, a school blast in Kunar kills 10 and wounds 110 — and 40 more, each numbered with a status badge (CONFIRMED / OFFICIAL / REPORTED / CLAIM) and a named source, plus a region bar, an hour-by-hour timeline, a key-numbers strip, a world map with numbered pins, and a DATE CHECK footer that says what was left out and why.
 
 ## Run it
 

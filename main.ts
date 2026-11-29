@@ -1,60 +1,62 @@
-// Entry for make.fun — news-image-20261129, "Madrid Meridian".
+// Entry for make.fun — news-image-20261129, "Madrid Meridian" v2.
 //
-// One picture carries the whole entry: entry.png, a newspaper front
-// page for Sunday 29 November 2026. Spain votes in a snap election
-// for 350 seats; Taiwan's KMT sweeps the local polls and the nuclear
-// referendum passes; a school blast in Kunar kills 10 and wounds 110;
-// two more tankers are hit by mines off Oman. The footnotes add the
-// Los Angeles quake, the Myanmar strikes and the Cloud One breach.
+// The whole entry is one picture: entry.png, a dense newspaper front
+// page for Sunday 29 November 2026 with 44 dated stories — Spain votes
+// in a snap election, Taiwan's final count, two tankers mined off
+// Hormuz, and 41 more, each numbered with a status badge and a source,
+// plus a region bar, an hour-by-hour timeline, a numbers strip, a
+// world map with pins, and a DATE CHECK footer.
 //
-// This program does one job and nothing else: it moves that picture
-// from the repository into the folder the grader names, then proves
-// the delivered copy is the same picture by sealing both sides with
-// the same fingerprint and by matching their first and last bytes.
-// It reads no clock, opens no network and draws nothing while it
-// runs, so the grader's two runs land on identical bytes.
+// This program has a single duty: carry that picture from the
+// repository into the folder the grader names, and prove the copy
+// arrived whole. It never touches the clock or the network, and it
+// draws nothing, so the grader's two runs land on identical bytes.
 //
 // Run by hand with:
 //   MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-function seal(bytes) {
+const PNG_SIGNATURE = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+
+// Walk the PNG chunk list from the front. The first chunk must be
+// IHDR, 13 bytes long, and it carries the pixel size, bit depth and
+// colour type the gate cares about.
+function readHeader(bytes) {
+  if (bytes.length < 33) return null;
+  if (!bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return null;
+  if (bytes.readUInt32BE(8) !== 13) return null;
+  if (bytes.toString("ascii", 12, 16) !== "IHDR") return null;
+  return {
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+    bitDepth: bytes[24],
+    colorType: bytes[25],
+  };
+}
+
+function fingerprint(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-// A PNG always opens with the same eight magic bytes. Walk them one
-// by one; anything else is not the picture this entry promises.
-function looksLikePng(bytes) {
-  const magic = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  if (bytes.length < magic.length) return false;
-  for (let i = 0; i < magic.length; i++) {
-    if (bytes[i] !== magic[i]) return false;
-  }
-  return true;
+// A well-formed PNG ends with a 12-byte IEND chunk: length 0, the
+// letters IEND, and its CRC. Anything else means the file was cut
+// short on the way here.
+function endsWithIend(bytes) {
+  if (bytes.length < 12) return false;
+  const tail = bytes.subarray(-12);
+  return (
+    tail.readUInt32BE(0) === 0 && tail.toString("ascii", 4, 8) === "IEND"
+  );
 }
 
-// The picture's pixel size lives in its IHDR chunk, right after the
-// magic bytes: width at offset 16, height at offset 20, big-endian.
-function readDimensions(bytes) {
-  if (bytes.length < 24) return null;
-  const width =
-    ((bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19]) >>>
-    0;
-  const height =
-    ((bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23]) >>>
-    0;
-  return { width, height };
-}
-
-// The picture lives beside this file, wherever the repo is checked out.
 const here = dirname(fileURLToPath(import.meta.url));
 const origin = join(here, "entry.png");
-
-// The grader names the destination; outside it, /output is the default.
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
 let picture;
@@ -65,48 +67,57 @@ try {
   process.exit(1);
 }
 
-if (!looksLikePng(picture)) {
-  console.error(`${origin} does not start with a PNG signature`);
+const header = readHeader(picture);
+if (header === null) {
+  console.error(`${origin} is not a PNG with a readable IHDR chunk`);
   process.exit(1);
 }
 
-// The gate refuses pictures past 1024 by 1024 pixels, so refuse them
-// here first, using the size the file itself declares.
-const dims = readDimensions(picture);
-if (dims === null || dims.width > 1024 || dims.height > 1024) {
+// The gate refuses pictures past 1024 by 1024, so refuse them here.
+if (header.width > 1024 || header.height > 1024) {
   console.error(
-    `${origin} is ${dims === null ? "unreadable" : `${dims.width}x${dims.height}`}, past the 1024x1024 cap`,
+    `${origin} is ${header.width}x${header.height}, past the 1024x1024 cap`,
   );
   process.exit(1);
 }
 
-// The gate refuses pictures past 1 MiB, so refuse them here first.
-const ONE_MIB = 1024 * 1024;
-const sizeOnDisk = statSync(origin).size;
-if (sizeOnDisk > ONE_MIB) {
-  console.error(`${origin} is ${sizeOnDisk} bytes, past the 1 MiB cap`);
+// Only 8-bit truecolour or truecolour-with-alpha pictures are
+// accepted here; anything else is not the front page this entry
+// promises.
+if (header.bitDepth !== 8 || (header.colorType !== 2 && header.colorType !== 6)) {
+  console.error(
+    `${origin} has bit depth ${header.bitDepth} and colour type ${header.colorType}`,
+  );
   process.exit(1);
 }
-const before = seal(picture);
+
+if (!endsWithIend(picture)) {
+  console.error(`${origin} does not end with an IEND chunk`);
+  process.exit(1);
+}
+
+// The gate refuses pictures past 1 MiB, so refuse them here first,
+// measured from the bytes in hand rather than the disk.
+const ONE_MIB = 1024 * 1024;
+if (picture.length > ONE_MIB) {
+  console.error(`${origin} is ${picture.length} bytes, past the 1 MiB cap`);
+  process.exit(1);
+}
 
 mkdirSync(outDir, { recursive: true });
 const landed = join(outDir, "entry.png");
-writeFileSync(landed, picture);
+copyFileSync(origin, landed);
 
-// Read the delivered copy back and seal it the same way. The seals
-// must match, the lengths must match, and the first and last 64
-// bytes must match, or the copy is damaged and the run fails.
+// Read the delivered copy back. The seals must match and the whole
+// buffer must compare equal, or the copy is damaged and the run fails.
 const delivered = readFileSync(landed);
-const after = seal(delivered);
-const edgesMatch =
-  delivered.length === picture.length &&
-  picture.subarray(0, 64).equals(delivered.subarray(0, 64)) &&
-  picture.subarray(-64).equals(delivered.subarray(-64));
-if (before !== after || !edgesMatch) {
+const before = fingerprint(picture);
+const after = fingerprint(delivered);
+if (before !== after || !picture.equals(delivered)) {
   console.error(`Delivered copy ${landed} does not match ${origin}`);
   process.exit(1);
 }
 
 console.log(
-  `Delivered entry.png (${dims.width}x${dims.height}, ${picture.length} bytes, sha256 ${after}) to ${landed}`,
+  `Delivered entry.png (${header.width}x${header.height}, ${picture.length} bytes, sha256 ${after}) to ${landed}`,
 );
